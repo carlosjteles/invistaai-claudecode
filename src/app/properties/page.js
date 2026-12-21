@@ -95,13 +95,35 @@ export default async function Properties({ searchParams, params }) {
 				.replace("Av ", "Avenida ");
 		}
 
-		filterAnd.push({
-			OR: [
-				{ address: { contains: searchTerm, mode: "insensitive" } },
-				{ neighborhood: { contains: searchTerm, mode: "insensitive" } },
-				{ name: { contains: searchTerm, mode: "insensitive" } },
-			],
-		});
+		// Busca sem diferenciar acentos: "teca" encontra "Teçá", "mona" encontra "Monã"
+		const COM_ACENTO = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ";
+		const SEM_ACENTO = "aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn";
+		const termo = searchTerm
+			.normalize("NFD")
+			.replace(/[\u0300-\u036f]/g, "")
+			.toLowerCase()
+			.replace(/[\\%_]/g, "\\$&");
+		const padrao = `%${termo}%`;
+
+		try {
+			const ids = (
+				await prisma.$queryRaw`
+					select id from "Property"
+					where lower(translate(coalesce(name, ''), ${COM_ACENTO}, ${SEM_ACENTO})) like ${padrao}
+					   or lower(translate(coalesce(neighborhood, ''), ${COM_ACENTO}, ${SEM_ACENTO})) like ${padrao}
+					   or lower(translate(coalesce(address, ''), ${COM_ACENTO}, ${SEM_ACENTO})) like ${padrao}`
+			).map((r) => r.id);
+			filterAnd.push({ id: { in: ids } });
+		} catch (e) {
+			// Se a consulta falhar, mantém a busca antiga (sensível a acentos)
+			filterAnd.push({
+				OR: [
+					{ address: { contains: searchTerm, mode: "insensitive" } },
+					{ neighborhood: { contains: searchTerm, mode: "insensitive" } },
+					{ name: { contains: searchTerm, mode: "insensitive" } },
+				],
+			});
+		}
 	}
 
 	// "Lançamento" inclui os de breve lançamento
