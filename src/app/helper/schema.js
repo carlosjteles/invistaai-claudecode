@@ -320,29 +320,54 @@ export function nomeSemIncorporadora(nome, dev) {
 }
 
 /**
- * Título da página de imóvel. O Google corta por volta de 60 caracteres, então
- * entram primeiro a metragem e os dormitórios — o que a pessoa digita na busca.
- * A marca fica de fora quando o espaço rende mais com dado: o nome do site já
- * aparece sozinho no resultado, acima do título.
+ * Título da página de imóvel, dentro dos ~60 caracteres que o Google renderiza.
+ *
+ * A ordem de prioridade vem do que as pessoas realmente digitam. No Search
+ * Console, as consultas que trazem impressão para as páginas de imóvel são
+ * "nome + incorporadora" ou "nome + bairro" — "en scene rfm", "polo paulista
+ * you inc", "noon higienopolis". Ninguém busca por "4 dorms".
+ *
+ * Por isso a incorporadora entra logo depois do nome, e o bairro tem
+ * preferência sobre a metragem quando falta espaço. Antes a incorporadora era
+ * removida do título: a página de "En Scène - RFM" ficava "En Scène", sem o
+ * termo que a pessoa tinha acabado de digitar, e o Google não tinha o que
+ * destacar em negrito no resultado.
+ *
+ * As montagens são tentadas da mais completa para a mais enxuta; a primeira
+ * que couber em 60 caracteres vence. Se nem o nome com a incorporadora couber,
+ * cai para o nome sozinho — nunca devolve título estourado.
  */
 export function tituloImovel({ nome, dev, area, dorms, bairro, site }) {
-	const base = nomeSemIncorporadora(nome, dev) || "Imóvel";
-	const temBairro =
-		bairro && base.toLowerCase().includes(String(bairro).toLowerCase());
-	const ondeFica = !temBairro && bairro ? ` em ${bairro}` : "";
+	const semDev = nomeSemIncorporadora(nome, dev) || "Imóvel";
+	const marca = String(dev || "").trim();
+	const jaTemDev = marca && semDev.toLowerCase().includes(marca.toLowerCase());
+	const comDev = !marca || jaTemDev ? semDev : `${semDev} ${marca}`;
 
-	const comArea = area ? `${base} — ${area}` : base;
-	const comDorms = dorms ? `${comArea}, ${dorms}` : comArea;
+	const montar = (base) => {
+		const temBairro =
+			bairro && base.toLowerCase().includes(String(bairro).toLowerCase());
+		const ondeFica = !temBairro && bairro ? ` em ${bairro}` : "";
 
-	// Da versão mais informativa para a mais enxuta, sempre dentro do limite.
-	const opcoes = [
-		comDorms + ondeFica,
-		comArea + ondeFica,
-		comDorms,
-		comArea,
-	];
-	for (const t of opcoes) if (t.length <= 60) return site && t.length + site.length + 3 <= 60 ? `${t} | ${site}` : t;
-	return comArea.length <= 65 ? comArea : base;
+		const comArea = area ? `${base} — ${area}` : base;
+		const comDorms = dorms ? `${comArea}, ${dorms}` : comArea;
+
+		// Da mais informativa para a mais enxuta. `base + ondeFica` vem antes de
+		// largar o bairro: bairro é termo de busca, metragem não é.
+		for (const t of [
+			comDorms + ondeFica,
+			comArea + ondeFica,
+			base + ondeFica,
+			comDorms,
+			comArea,
+		]) {
+			if (t.length <= 60) {
+				return site && t.length + site.length + 3 <= 60 ? `${t} | ${site}` : t;
+			}
+		}
+		return null;
+	};
+
+	return montar(comDev) || montar(semDev) || (semDev.length <= 65 ? semDev : semDev.slice(0, 60).trim());
 }
 
 /**
